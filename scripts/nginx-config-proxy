@@ -2,6 +2,7 @@
 
 set -e
 set -u
+set -o pipefail
 
 script_name="$(basename "${0}")"
 script_dir="$(realpath "$(dirname "${0}")")"
@@ -17,11 +18,11 @@ exit_with_error() {
   exit 1
 }
 
-recieved_arguments="${#}"
+received_arguments="${#}"
 expected_arguments="2"
 
-if [ "${recieved_arguments}" != "${expected_arguments}" ]; then
-  exit_with_error "invalid number of arguments, expected \"${expected_arguments}\", recieved \"${recieved_arguments}\""
+if [ "${received_arguments}" != "${expected_arguments}" ]; then
+  exit_with_error "invalid number of arguments, expected \"${expected_arguments}\", received \"${received_arguments}\""
 fi
 
 domain="${1}"
@@ -50,13 +51,28 @@ server {
 }
 
 server {
-  listen 443 ssl http2;
-  listen [::]:443 ssl http2;
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
 
   server_name ${domain};
 
   ssl_certificate /etc/letsencrypt/live/${domain}/fullchain.pem;
   ssl_certificate_key /etc/letsencrypt/live/${domain}/privkey.pem;
+
+  # Security headers
+  add_header X-Frame-Options "SAMEORIGIN" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-XSS-Protection "1; mode=block" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+  # Gzip compression
+  gzip on;
+  gzip_vary on;
+  gzip_proxied any;
+  gzip_comp_level 6;
+  gzip_types text/plain text/css text/xml application/json application/javascript application/rss+xml application/atom+xml image/svg+xml;
 
   client_max_body_size 0;
   client_body_buffer_size 128k;
@@ -79,7 +95,7 @@ server {
     proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_set_header X-Forwarded-Host  \$host;
-    proxy_set_header X-Forwarded-Port  \$server_port;    
+    proxy_set_header X-Forwarded-Port  \$server_port;
   }
 
   include /etc/nginx/extra-conf.d/*.conf;

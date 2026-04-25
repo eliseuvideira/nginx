@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+
+set -e
+set -u
+set -o pipefail
+
+script_name="$(basename "${0}")"
+script_dir="$(realpath "$(dirname "${0}")")"
+script_usage="${script_name}"
+
+usage() {
+  echo "${script_name}: usage: ${script_usage}" >&2
+}
+
+exit_with_error() {
+  echo "${script_name}: error: ${1}" >&2
+  usage
+  exit 1
+}
+
+received_arguments="${#}"
+expected_arguments="0"
+
+if [ "${received_arguments}" != "${expected_arguments}" ]; then
+  exit_with_error "invalid number of arguments, expected \"${expected_arguments}\", received \"${received_arguments}\""
+fi
+
+certbot_live_dir="${script_dir}/../certbot/conf/live"
+
+if [ ! -d "${certbot_live_dir}" ]; then
+  echo "No certificates found."
+  exit 0
+fi
+
+echo "Configured domains and certificate expiry:"
+echo "============================================"
+
+for domain_dir in "${certbot_live_dir}"/*/; do
+  if [ -d "${domain_dir}" ]; then
+    domain="$(basename "${domain_dir}")"
+    cert_file="${domain_dir}fullchain.pem"
+
+    if [ -f "${cert_file}" ]; then
+      expiry=$(openssl x509 -enddate -noout -in "${cert_file}" 2>/dev/null | cut -d= -f2)
+      echo "${domain}: expires ${expiry}"
+    else
+      echo "${domain}: certificate file not found"
+    fi
+  fi
+done

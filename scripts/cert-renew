@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+
+set -e
+set -u
+set -o pipefail
+
+script_name="$(basename "${0}")"
+script_dir="$(realpath "$(dirname "${0}")")"
+script_usage="${script_name}"
+
+usage() {
+  echo "${script_name}: usage: ${script_usage}" >&2
+}
+
+exit_with_error() {
+  echo "${script_name}: error: ${1}" >&2
+  usage
+  exit 1
+}
+
+received_arguments="${#}"
+expected_arguments="0"
+
+if [ "${received_arguments}" != "${expected_arguments}" ]; then
+  exit_with_error "invalid number of arguments, expected \"${expected_arguments}\", received \"${received_arguments}\""
+fi
+
+docker_compose_dir="$(realpath "${script_dir}/..")"
+docker_compose_filepath="${docker_compose_dir}/docker-compose.yml"
+
+echo "Triggering certificate renewal..."
+
+if ! docker compose -f "${docker_compose_filepath}" exec certbot certbot renew; then
+  exit_with_error "failed to renew certificates"
+fi
+
+echo "Reloading nginx..."
+
+if ! "${script_dir}/nginx-reload"; then
+  exit_with_error "failed to reload nginx after renewal"
+fi
+
+echo "Certificate renewal completed successfully."
