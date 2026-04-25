@@ -2,6 +2,7 @@
 
 set -e
 set -u
+set -o pipefail
 
 script_name="$(basename "${0}")"
 script_dir="$(realpath "$(dirname "${0}")")"
@@ -17,11 +18,11 @@ exit_with_error() {
   exit 1
 }
 
-recieved_arguments="${#}"
+received_arguments="${#}"
 expected_arguments="0"
 
-if [ "${recieved_arguments}" != "${expected_arguments}" ]; then
-  exit_with_error "invalid number of arguments, expected \"${expected_arguments}\", recieved \"${recieved_arguments}\""
+if [ "${received_arguments}" != "${expected_arguments}" ]; then
+  exit_with_error "invalid number of arguments, expected \"${expected_arguments}\", received \"${received_arguments}\""
 fi
 
 if ! "${script_dir}/nginx-test"; then
@@ -31,6 +32,6 @@ fi
 docker_compose_dir="$(realpath "${script_dir}/..")"
 docker_compose_filepath="${docker_compose_dir}/docker-compose.yml"
 
-if ! docker-compose -f "${docker_compose_filepath}" exec nginx nginx -s reload; then
+if ! docker compose -f "${docker_compose_filepath}" exec nginx nginx -s reload; then
   exit_with_error "failed to reload nginx"
 fi

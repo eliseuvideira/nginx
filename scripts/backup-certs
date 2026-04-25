@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+
+set -e
+set -u
+set -o pipefail
+
+script_name="$(basename "${0}")"
+script_dir="$(realpath "$(dirname "${0}")")"
+script_usage="${script_name} BACKUP_DIR"
+
+usage() {
+  echo "${script_name}: usage: ${script_usage}" >&2
+}
+
+exit_with_error() {
+  echo "${script_name}: error: ${1}" >&2
+  usage
+  exit 1
+}
+
+received_arguments="${#}"
+expected_arguments="1"
+
+if [ "${received_arguments}" != "${expected_arguments}" ]; then
+  exit_with_error "invalid number of arguments, expected \"${expected_arguments}\", received \"${received_arguments}\""
+fi
+
+backup_dir="${1}"
+certbot_conf_dir="${script_dir}/../certbot/conf"
+timestamp=$(date +"%Y%m%d_%H%M%S")
+backup_filename="certs_backup_${timestamp}.tar.gz"
+backup_filepath="${backup_dir}/${backup_filename}"
+
+if [ ! -d "${certbot_conf_dir}" ]; then
+  exit_with_error "certbot configuration directory not found: ${certbot_conf_dir}"
+fi
+
+if [ ! -d "${backup_dir}" ]; then
+  echo "Creating backup directory: ${backup_dir}"
+  mkdir -p "${backup_dir}"
+fi
+
+echo "Backing up certificates to: ${backup_filepath}"
+
+if ! tar -czf "${backup_filepath}" -C "${script_dir}/.." "certbot/conf"; then
+  exit_with_error "failed to create backup archive"
+fi
+
+echo "Backup completed successfully: ${backup_filepath}"
+echo "Backup size: $(du -h "${backup_filepath}" | cut -f1)"
