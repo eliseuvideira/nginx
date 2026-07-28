@@ -4,6 +4,13 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    networks:
+      # `default` must stay listed: declaring `networks:` disables the implicit attach.
+      - default
+      # Shared with application stacks so nginx can proxy to their containers by
+      # network alias (proxy_pass http://<alias>:<port>) instead of a published
+      # host port. Only the public-facing container of a stack should join it.
+      - edge
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "nginx", "-t"]
@@ -27,3 +34,8 @@ services:
     volumes:
       - ./certbot/conf:/etc/letsencrypt
       - ./certbot/www:/var/www/certbot
+
+networks:
+  # Create once per host, before the first `up`: docker network create edge
+  edge:
+    external: true

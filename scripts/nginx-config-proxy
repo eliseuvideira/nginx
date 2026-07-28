@@ -57,6 +57,13 @@ server {
 
   server_name ${domain};
 
+  # Docker's embedded DNS. Together with the \$upstream variable below it makes nginx
+  # resolve the backend per request instead of once at config load, so nginx starts
+  # even when the backend container is down (502 on this domain only, instead of
+  # refusing to start and taking every other domain with it) and follows the new
+  # container IP after a redeploy without needing a reload.
+  resolver 127.0.0.11 valid=10s ipv6=off;
+
   ssl_certificate /etc/letsencrypt/live/${domain}/fullchain.pem;
   ssl_certificate_key /etc/letsencrypt/live/${domain}/privkey.pem;
 
@@ -84,7 +91,10 @@ server {
   }
 
   location / {
-    proxy_pass          ${proxy};
+    # PROXY must be scheme://host:port with no path — with a variable, nginx only
+    # passes the request URI through unchanged when the target has no URI part.
+    set \$upstream       ${proxy};
+    proxy_pass          \$upstream;
     proxy_http_version  1.1;
     proxy_cache_bypass  \$http_upgrade;
 

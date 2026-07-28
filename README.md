@@ -12,13 +12,19 @@ Automated nginx SSL/TLS reverse proxy with Let's Encrypt certificate management.
 
 1. Clone this repository
 2. Copy `.env.example` to `.env` and configure if needed
-3. Start the services:
+3. Create the shared `edge` network (once per host — see [Proxying to containers](#proxying-to-containers-the-edge-network)):
+
+```sh
+docker network create edge
+```
+
+4. Start the services:
 
 ```sh
 docker compose up -d
 ```
 
-4. Create your first SSL certificate and proxy:
+5. Create your first SSL certificate and proxy:
 
 ```sh
 ./scripts/cert-create subdomain.domain.com email@example.com http://localhost:8000
@@ -40,6 +46,9 @@ Example:
 ```sh
 ./scripts/cert-create api.example.com admin@example.com http://localhost:3000
 ```
+
+`PROXY_URL` must be `scheme://host:port` with **no path** — see
+[Proxying to containers](#proxying-to-containers-the-edge-network).
 
 #### cert-remove
 
@@ -113,6 +122,81 @@ Example:
 ```sh
 ./scripts/nginx-basic-auth admin secretpassword
 ```
+
+## Proxying to containers: the `edge` network
+
+nginx joins a shared **external** docker network named `edge`, alongside its own `default`
+network. Any application stack that needs public traffic puts its **public-facing container**
+on `edge` with a unique network alias, and nginx proxies to that alias:
+
+```sh
+docker network create edge     # once per host, before the first `docker compose up`
+```
+
+```yaml
+# in the application stack's compose file
+networks:
+  edge:
+    external: true
+  internal:      # everything that must NOT be publicly routable stays here
+
+services:
+  api:
+    # no `ports:` — nginx reaches this container over `edge`
+    networks:
+      edge:
+        aliases: [myapp-api-prod]
+      internal:
+  postgres:
+    networks: [internal]
+```
+
+```sh
+./scripts/cert-create api.example.com admin@example.com http://myapp-api-prod:3000
+```
+
+The application then publishes **no host port at all**, which removes port conflicts between
+stacks and keeps databases off the public interface.
+
+Rules worth respecting:
+
+- **Always proxy to an explicit, globally unique alias**, never a bare service name. Compose also
+  registers each service's plain name as an alias on every network it joins, so two stacks that
+  both define a service called `api` will both answer to `api` on `edge` and DNS will round-robin
+  between them.
+- **Only put the public-facing container on `edge`.** Everything on `edge` can reach everything
+  else on `edge`.
+- **`PROXY_URL` must be `scheme://host:port`, with no path.** The generated config resolves the
+  upstream through a variable (below), and nginx only passes the request URI through unchanged
+  when the proxy target has no URI part.
+- Proxying to a host port (`http://localhost:8000`, `http://<public-ip>:8000`) still works
+  unchanged — adopting `edge` is per-domain and incremental.
+
+### Why the generated config uses `resolver` + `$upstream`
+
+`nginx-config-proxy` emits:
+
+```nginx
+resolver 127.0.0.11 valid=10s ipv6=off;
+…
+set $upstream http://myapp-api-prod:3000;
+proxy_pass $upstream;
+```
+
+A literal `proxy_pass http://myapp-api-prod:3000;` would be resolved **once at config load** and
+cached for the worker's lifetime. That means nginx **refuses to start** whenever that backend
+container happens to be down (`host not found in upstream`) — taking every other domain on the
+host down with it — and it keeps proxying a stale IP after the backend is recreated, until someone
+reloads nginx.
+
+Routing through a variable defers resolution to request time against Docker's embedded DNS
+(`127.0.0.11`): nginx starts even when a backend is down (that domain returns 502, the others
+serve normally) and picks up a new container IP within the TTL, so application deploys need no
+nginx reload. Public DNS names still resolve — the embedded resolver forwards them upstream.
+
+Domain configs generated before this change keep their literal `proxy_pass` until they are
+regenerated (`cert-create`, or `nginx-config-proxy … | sudo tee nginx/domains/DOMAIN.conf`
+followed by `./scripts/nginx-reload`).
 
 ## Configuration
 
